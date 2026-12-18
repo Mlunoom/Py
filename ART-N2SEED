@@ -1,0 +1,119 @@
+import matplotlib.pyplot as plt
+import numpy as np
+
+plt.rcParams["font.family"] = "Cambria"
+plt.rcParams["axes.titlesize"] = 37  # Title size
+plt.rcParams["axes.labelsize"] = 37  # Axis label size (scaled for balance)
+plt.rcParams["xtick.labelsize"] = 23  # X-axis tick label size
+plt.rcParams["ytick.labelsize"] = 23  # Y-axis tick label size
+plt.rcParams["legend.fontsize"] = 26
+
+def plot_heating_rate_avrami():
+  print("--- Heating Rate Avrami Kinetics Comparison ---")
+
+  try:
+    # Common parameters
+    K0 = float(
+        input("Enter pre-exponential factor (K0 in s^-1, e.g., 1e10): ")
+    )
+    T = float(input("Enter Temperature (T in Kelvin): "))
+    t_max = float(input("Enter maximum time (t in seconds): "))
+
+    # Choose activation energy unit
+    print("\nSelect Activation Energy (Ea) unit:")
+    print("  1: kJ/mol (macroscopic / molar)")
+    print("  2: eV (per molecule/atom)")
+    print("  3: Joules (J per molecule/atom)")
+    unit_choice = input("Enter choice (1, 2, or 3): ").strip()
+
+    # Inputs corresponding to different heating rates
+    heating_rates_input = input(
+        "Enter heating rates separated by commas (e.g., 10, 20 for"
+        " °C/s): "
+    )
+    heating_rates = [
+        float(val.strip()) for val in heating_rates_input.split(",")
+    ]
+
+    ea_input = input(
+        "Enter corresponding Activation Energies (Ea) separated by commas (e.g.,"
+        " 275, 311): "
+    )
+    raw_ea_list = [float(val.strip()) for val in ea_input.split(",")]
+
+    n_input = input(
+        "Enter corresponding Avrami coefficients (n) separated by commas (e.g.,"
+        " 1.5, 2.0): "
+    )
+    n_list = [float(val.strip()) for val in n_input.split(",")]
+
+    # Check that lengths match
+    if not (len(heating_rates) == len(raw_ea_list) == len(n_list)):
+      print(
+          "Error: Please provide an equal number of heating rates, Ea values,"
+          " and n values."
+      )
+      return
+
+    # Constants
+    R = 8.314462618  # J/(mol*K)
+    NA = 6.02214076e23
+    unit_label = (
+        "kJ/mol" if unit_choice == "1" else ("eV" if unit_choice == "2" else "J")
+    )
+
+    # Convert Ea values to J/mol internally
+    processed_conditions = []
+    for beta, ea, n in zip(heating_rates, raw_ea_list, n_list):
+      if unit_choice == "1":
+        Ea_j_mol = ea * 1000.0
+      elif unit_choice == "2":
+        Ea_j_mol = ea * 1.602176634e-19 * NA
+      elif unit_choice == "3":
+        Ea_j_mol = ea * NA
+      else:
+        Ea_j_mol = ea * 1000.0
+      processed_conditions.append(
+          {"beta": beta, "ea_orig": ea, "ea_mol": Ea_j_mol, "n": n}
+      )
+
+  except ValueError:
+    print("Invalid input. Please ensure numeric values are formatted correctly.")
+    return
+
+  # Generate time array
+  t = np.linspace(0, t_max/2.4, 100)
+
+  # Plotting the results
+  plt.figure(figsize=(10, 6))
+
+  for cond in processed_conditions:
+    beta = cond["beta"]
+    ea_orig = cond["ea_orig"]
+    Ea_j_mol = cond["ea_mol"]
+    n = cond["n"]
+
+    K = K0 * np.exp(-Ea_j_mol / (R * T))
+    f_t = 1 - np.exp(-((K * t) ** n))
+
+    label_str = (
+        f" {beta} °C/s"
+    )
+    print(
+        f"Plotted -> {label_str} | Calculated K = {K:.5e} s^-1"
+    )
+    plt.plot(t, f_t, label=label_str, linewidth=2.5)
+
+  plt.xlabel("Time (seconds)", fontsize=37)
+  plt.ylabel(" f(t)", fontsize=37)
+  plt.grid(True, linestyle="--", alpha=0.6)
+  plt.legend(fontsize=26, loc="lower right")
+  plt.ylim(-0.05, 1.05)
+  plt.tight_layout()
+
+  # Display the plot
+  plt.show()
+
+
+if __name__ == "__main__":
+  plot_heating_rate_avrami()

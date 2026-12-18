@@ -1,0 +1,89 @@
+import pandas as pd
+import numpy as np
+import matplotlib.pyplot as plt
+
+def analyze_permittivity(file_path):
+    # --- 1. PHYSICAL DIMENSIONS ---
+    print("Piezo Dimensions for Permittivity Calculation:")
+    radius_mm = float(input("Enter radius (mm): "))
+    thick_mm = float(input("Enter thickness (mm): "))
+    
+    # Constants
+    e0 = 8.854187e-12  # Permittivity of vacuum (F/m)
+    area = np.pi * (radius_mm / 1000)**2  # Area in m^2
+    thickness = thick_mm / 1000            # Thickness in m
+
+    # --- 2. LOAD AND CLEAN DATA ---
+    try:
+        # Loading with sep='\s+' and engine='python' to automatically detect tabs/spaces
+        df = pd.read_csv(file_path, sep='\s+', engine='python', 
+                         names=['temp', 'freq', 'cp', 'd'], dtype=str)
+        
+        # Helper to fix commas and convert to float
+        def clean_col(series):
+            return pd.to_numeric(series.str.strip().str.replace(',', '.'), errors='coerce')
+
+        df['freq'] = clean_col(df['freq'])
+        df['cp'] = clean_col(df['cp'])
+        df['d'] = clean_col(df['d'])
+
+        # Drop rows where Cp or Freq couldn't be converted
+        df = df.dropna(subset=['freq', 'cp'])
+
+        if df.empty:
+            return "Error: No valid data found after cleaning."
+
+    except Exception as e:
+        return f"Error loading file: {e}"
+
+    # --- 3. CALCULATIONS ---
+    # Relative Permittivity (er) = (Cp * thickness) / (e0 * area)
+    df['permittivity'] = (df['cp'] * thickness) / (e0 * area)
+
+    # --- 4. PLOTTING ---
+    fig, ax1 = plt.subplots(figsize=(10, 6))
+
+    # Plot Relative Permittivity
+    ax1.plot(df['freq'], df['permittivity'], color='blue', label='Relative Permittivity (εr)')
+    ax1.set_xlabel('Frequency (Hz)')
+    ax1.set_ylabel('εr (Relative Permittivity)', color='blue')
+    ax1.tick_params(axis='y', labelcolor='blue')
+    ax1.grid(True, which="both", ls="-", alpha=0.3)
+
+    # Secondary axis for Dissipation Factor (D)
+    ax2 = ax1.twinx()
+    ax2.plot(df['freq'], df['d'], color='red', linestyle='--', alpha=0.6, label='Loss Tangent (D)')
+    ax2.set_ylabel('Dissipation Factor (D)', color='red')
+    ax2.tick_params(axis='y', labelcolor='red')
+
+    plt.title('Dielectric Characterization vs. Frequency')
+    fig.tight_layout()
+    
+    # Save and Show
+    save_name = input("Enter name to save permittivity plot: ")
+    plt.savefig(f"{save_name}.png", dpi=300)
+    plt.show()
+
+    # --- FIND VALUE AT 1000 Hz ---
+    target_freq = 1000
+
+    # Find the index where the frequency is closest to 1000
+    idx_1000 = (df['freq'] - target_freq).abs().idxmin()
+
+    actual_freq = df.loc[idx_1000, 'freq']
+    eps_value = df.loc[idx_1000, 'permittivity']
+    loss_d = df.loc[idx_1000, 'd']
+
+    print("-" * 40)
+    print(f"Values at {target_freq} Hz (Closest match: {actual_freq:.2f} Hz):")
+    print(f"Relative Permittivity (εr): {eps_value:.2f}")
+    print(f"Dissipation Factor (D):     {loss_d:.4f}")
+    print("-" * 40)
+    return df[['freq', 'cp', 'permittivity', 'd']].head(10)
+
+# RUN SCRIPT
+# Make sure your file path is correct!
+path = r'C:\Users\P313565\Py\IS\3P4-5-poled_CpDvsf_RTC.txt' 
+results = analyze_permittivity(path)
+print("\n--- Processed Data Preview ---")
+print(results)

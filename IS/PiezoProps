@@ -1,0 +1,155 @@
+import pandas as pd
+import numpy as np
+import matplotlib.pyplot as plt
+
+
+def analyze_piezo_with_plot(file_path):
+    # 1. Load data
+    try:
+        # Read file as strings first to prevent improper rounding/integer conversion
+        df = pd.read_csv(file_path, sep='\s+', header=None,
+                         names=['temp','freq', 'mag', 'phase'], dtype=str)
+        
+        # Helper to fix European decimals (comma to dot) and force float
+        def clean_num(col):
+            return pd.to_numeric(df[col].str.strip().str.replace(',', '.'), errors='coerce')
+
+        df['freq'] = clean_num('freq')
+        df['mag'] = clean_num('mag')
+        df['phase'] = clean_num('phase')
+        
+        df = df.dropna(subset=['freq', 'mag'])
+        
+        # CRITICAL: Check if data actually exists after cleaning
+        if df.empty:
+            return "Error: No valid numeric data found. Check your file separators."
+
+    except Exception as e:
+        return f"File Loading Error: {e}"
+
+    # 2. Extract Resonance Points
+    # Range identified in your data (1IS/PiezoProps00kHz - 600kHz)
+    mask = (df['freq'] >= 100000) & (df['freq'] <= 600000)
+    res_area = df[mask]
+    
+    if res_area.empty:
+        return "No data found in the resonance range (200-300kHz)."
+
+    idx_fs = res_area['mag'].idxmin()
+    idx_fp = res_area['mag'].idxmax()
+    
+    fs = df.loc[idx_fs, 'freq']
+    fp = df.loc[idx_fp, 'freq']
+
+    # 3. Get manual Inputs for Constants and frequencies(Standard IEEE Piezo Equations)
+    #Getting user inputs
+    print("Piezoceramic dimensions and density:")
+    radius_mm = float(input("Enter the radius of the piezo (in mm): "))
+    thick_mm = float(input("Enter the thickness of the piezo (in mm): "))
+    density = float(input("Enter the density of the piezo (in kg/m³): "))
+    # Thickness mode frequencies
+    print(f"\n--- Thickness Mode Inputs ---")
+    fs_thick_khz = float(input("Enter fs for thickness mode (kHz): "))
+    fp_thick_khz = float(input("Enter fp for thickness mode (kHz): "))
+
+    fs_t = fs_thick_khz * 1000
+    fp_t = fp_thick_khz * 1000
+
+    #Dimensions and constants for radial mode calculations
+    R = radius_mm / 1000
+    t = thick_mm / 1000
+    rho = density
+    sigma = 0.3  # Poisson's ratio assumption
+    eta = 2.048  # Root for radial mode at sigma=0.3
+    e33 = 1459.42*8.854e-12  # Permittivity (F/m) for PZT-5H, adjust if needed
+    ##RADIAL MODE CALCULATIONS##
+    # s11E (Elastic Compliance)
+    s11E = (eta**2) / ((2 * np.pi * R * fs)**2 * rho * (1 - sigma**2))
+    
+    # kp (Coupling Coefficient) - IEEE approximation
+    df_normalized = (fp - fs) / fs
+    kp = np.sqrt(2.51 * df_normalized + df_normalized**2)
+
+    # d31 (Piezoelectric Strain Coefficient)
+    d31 = kp * np.sqrt((1-sigma)/2 )* np.sqrt(e33 * s11E)
+
+    # --- THICKNESS CALCULATIONS (New) ---
+    # kt Calculation using the transcendental equation
+    # kt^2 = (pi/2) * (fs/fp) * tan((pi/2) * (fp-fs)/fp)
+    term_freq = (np.pi / 2) * (fs_t / fp_t)
+    term_tan = np.tan((np.pi / 2) * ((fp_t - fs_t) / fp_t))
+    kt = np.sqrt(term_freq * term_tan)
+
+    # Secondary Thickness Parameters
+    vt = 2 * t * fp_t  # Longitudinal velocity (m/s)
+    c33D = rho * (vt**2)  # Stiffened elastic constant (N/m^2)
+    Y= c33D / (1 - kt**2)  # Young's modulus (N/m^2)
+
+    # 4. Plotting
+    fig, ax1 = plt.subplots(figsize=(10, 6))
+
+    # Impedance Magnitude Plot (Log scale is standard for Piezo)
+    ax1.semilogy(df['freq']/1000, df['mag'], color='blue', label='|Z| Magnitude')
+    ax1.scatter([fs/1000, fp/1000], [df.loc[idx_fs, 'mag'], df.loc[idx_fp, 'mag']], 
+                color='red', zorder=5, label='Detected fs, fp')
+    
+    ax1.set_xlabel('Frequency (kHz)')
+    ax1.set_ylabel('|Z| (Ω)', color='blue')
+    ax1.tick_params(axis='y', labelcolor='blue')
+    ax1.grid(True, which="both", ls="-", alpha=0.5)
+
+    # Phase Plot
+    ax2 = ax1.twinx()
+    ax2.plot(df['freq']/1000, df['phase'], color='green', alpha=0.6, label='Phase (°)')
+    ax2.set_ylabel('Phase (degrees)', color='green')
+    ax2.tick_params(axis='y', labelcolor='green')
+    ax2.set_ylim([-100, 100])
+
+    plt.title(f'Radial Mode Analysis\nfs = {fs/1000:.2f} kHz | fp = {fp/1000:.2f} kHz')
+    fig.tight_layout()
+    plt.show()
+
+    save_name =input("Enter a name to save the plot (without extension): ")
+    plt.savefig(f"{save_name}.png", dpi=300)
+
+    return {
+        "fs_kHz": fs/1000,
+        "fp_kHz": fp/1000,
+        "kp": kp,
+        "s11E_m2N": s11E,
+        "d31": d31,
+        "kt": kt,
+        'Y': Y,
+        "c33D": c33D,
+        "fs_t_kHz": fs_thick_khz,
+        "fp_t_kHz": fp_thick_khz
+           }
+# 1. Prepare the path (using 'r' to avoid backslash issues)
+path_to_data = r'IS/2P10-1_4.4poled.txt'
+
+# 2. Call the function with your parameters
+results = analyze_piezo_with_plot(path_to_data)
+
+# 3. Print the final numbers to the console
+print("\n--- ANALYSIS RESULTS ---")
+
+# --- RESULTS DISPLAY ---
+print("\n" + "="*55)
+print(f"{'FINAL PIEZOELECTRIC CHARACTERIZATION':^55}")
+print("="*55)
+print(f"{'Radial Mode (from Scan)':<30} |")
+print(f"{'  fs_radial':<30} | {results['fs_kHz']:>12.2f} kHz")
+print(f"{'  fp_radial':<30} | {results['fp_kHz']:>12.2f} kHz")
+print(f"{'  kp (Planar Coupling)':<30} | {results['kp']:>12.4f}")
+print("-" * 55)
+print(f"{'Thickness Mode (User Input)':<30} |")
+print(f"{'  fs_thick':<30} | {results['fs_t_kHz']:>12.2f} kHz")
+print(f"{'  fp_thick':<30} | {results['fp_t_kHz']:>12.2f} kHz")
+print(f"{'  kt (Thickness Coupling)':<30} | {results['kt']:>12.4f}")
+print("-" * 55)
+print(f"{'Derived Material Constants':<30} |")
+print(f"{'  s11E (Elastic Compliance)':<30} | {results['s11E_m2N']:>12.4e} m²/N")
+print(f"{'  d31 (Strain Constant)':<30} | {results['d31']:>12.4e} m/V")
+print(f"{'  c33D (Elastic Constant)':<30} | {results['c33D']:>12.4e} N/m²")
+print(f"{'  Y (Young\'s Modulus)':<30} | {results['Y']:>12.4e} N/m²")
+print("="*55)
